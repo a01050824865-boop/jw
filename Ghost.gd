@@ -8,6 +8,7 @@ var grid_pos: Vector2
 var direction: Vector2 = Vector2.UP
 var spawn_pos: Vector2
 var wave_offset: float = 0.0
+var speed_multiplier: float = 1.0
 
 var player_ref: Node2D = null
 
@@ -17,6 +18,11 @@ func setup(start_grid_pos: Vector2, color: Color, player_node: Node2D = null):
 	player_ref = player_node
 	position = get_world_pos(grid_pos)
 
+func _is_inside_house() -> bool:
+	return grid_pos.y >= 12 and grid_pos.y <= 15 and grid_pos.x >= 10 and grid_pos.x <= 17
+
+var stuck_timer: float = 0.0
+
 func _process(delta):
 	wave_offset += delta * 15.0
 	queue_redraw()
@@ -24,46 +30,63 @@ func _process(delta):
 	var target_pos = get_world_pos(grid_pos)
 	
 	if position.is_equal_approx(target_pos):
+		stuck_timer = 0.0  # 정상 도달했으면 타이머 초기화
 		var possible_dirs = []
 		var dirs = [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]
 		
-		# Collect occupied grid positions of other ghosts
-		var occupied = []
-		for sibling in get_parent().get_children():
-			if sibling != self:
-				occupied.append(sibling.grid_pos)
+		# 집 내부에서는 occupied 체크 생략 → 서로 겹칠 수 있어 교착 방지
+		var inside_house = _is_inside_house()
 		
-		# Ghosts normally cannot reverse direction
+		var occupied = []
+		if not inside_house:
+			for sibling in get_parent().get_children():
+				if sibling != self and sibling is Ghost:
+					occupied.append(sibling.grid_pos)
+		
+		# 방향 전환 불가 (U턴) 제약은 집 밖에서만 적용
 		for d in dirs:
-			if d != -direction and can_move(d):
-				var next_grid = grid_pos + d
-				if next_grid in occupied:
-					continue
-				possible_dirs.append(d)
-				
-		# If it's a dead end, reverse direction
-		# If no forward options, try to reverse direction
-		if possible_dirs.size() == 0 and can_move(-direction):
+			if inside_house:
+				# 집 안: U턴 포함 모든 이동 가능 방향 허용
+				if can_move(d):
+					possible_dirs.append(d)
+			else:
+				if d != -direction and can_move(d):
+					var next_grid = grid_pos + d
+					if next_grid not in occupied:
+						possible_dirs.append(d)
+		
+		# 막힌 경우: U턴 시도 (집 밖)
+		if possible_dirs.size() == 0 and not inside_house and can_move(-direction):
 			possible_dirs.append(-direction)
-		# If still no options (e.g., all surrounding tiles occupied), pick a random valid move
+		# 그래도 막힌 경우: 제약 없이 모든 방향 탐색
 		if possible_dirs.size() == 0:
 			for d in dirs:
 				if can_move(d):
 					possible_dirs.append(d)
+					
 		if possible_dirs.size() > 0:
 			var best_dir = possible_dirs[0]
 			var target_grid = grid_pos
 			
-			if player_ref != null:
+			# 집 내부: 탈출구(14, 11) 방향으로 강제 유도
+			if inside_house:
+				target_grid = Vector2(14, 11)
+			elif player_ref != null:
 				var pg = player_ref.grid_pos
 				var pd = player_ref.direction
 				
-				if ghost_color == Color.RED:
-					target_grid = pg # Blinky: Direct chase
+				var current_stage = 2
+				if get_parent() and "current_stage" in get_parent():
+					current_stage = get_parent().current_stage
+				
+				var is_dumb = (current_stage == 1 and randf() < 0.6)
+				
+				if is_dumb or ghost_color == Color.CYAN or ghost_color == Color.ORANGE:
+					target_grid = Vector2(randi() % MapData.COLS, randi() % MapData.ROWS)
+				elif ghost_color == Color.RED:
+					target_grid = pg
 				elif ghost_color == Color(1.0, 0.5, 0.5):
-					target_grid = pg + pd * 4 # Pinky: Intercept 4 tiles ahead
-				else:
-					target_grid = Vector2(randi() % MapData.COLS, randi() % MapData.ROWS) # Random wander
+					target_grid = pg + pd * 4
 					
 			var min_dist = INF
 			for d in possible_dirs:
@@ -85,9 +108,15 @@ func _process(delta):
 				position = get_world_pos(Vector2(-1, grid_pos.y))
 				
 			target_pos = get_world_pos(grid_pos)
+	else:
+		# 타겟 위치로 이동 중인데 2초 이상 도달 못하면 강제로 순간이동 (완전 막힌 경우 대비)
+		stuck_timer += delta
+		if stuck_timer > 2.0:
+			stuck_timer = 0.0
+			position = get_world_pos(grid_pos)
 
 	if not position.is_equal_approx(target_pos):
-		position = position.move_toward(target_pos, SPEED * delta)
+		position = position.move_toward(target_pos, SPEED * speed_multiplier * delta)
 
 func get_world_pos(g_pos: Vector2) -> Vector2:
 	return Vector2(g_pos.x * MapData.TILE_SIZE + MapData.TILE_SIZE/2.0, g_pos.y * MapData.TILE_SIZE + MapData.TILE_SIZE/2.0)
@@ -95,7 +124,14 @@ func get_world_pos(g_pos: Vector2) -> Vector2:
 func can_move(dir: Vector2) -> bool:
 	var next_grid = grid_pos + dir
 	if next_grid.x < 0 or next_grid.x >= MapData.COLS: return true
-	return MapData.get_tile(next_grid) != 1
+	var tile = MapData.get_tile(next_grid)
+	if tile == 1: return false
+	
+	# 집 밖일 때 문(4)으로 들어가는 것 방지
+	if tile == 4 and not _is_inside_house():
+		return false
+		
+	return true
 
 func _draw():
 	var size = MapData.TILE_SIZE * 0.7

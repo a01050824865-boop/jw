@@ -1,0 +1,12 @@
+# Godot Engine Executable
+Godot_v4.6.3-stable_win64.exe
+
+# Godot-specific ignores
+.godot/
+export_presets.cfg
+
+# Build and Launcher artifacts
+build/
+dist/
+*.spec
+__pycache__/

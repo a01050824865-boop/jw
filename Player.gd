@@ -9,10 +9,29 @@ var next_direction: Vector2 = Vector2.ZERO
 var mouth_angle: float = 0.0
 var mouth_opening: bool = true
 
+var boost_active: bool = false
+var boost_time_left: float = 0.0
+var boost_cooldown: float = 0.0
+var boost_cooldown_max: float = 30.0  # 스테이지에 따라 Main.gd에서 설정됨
+var boost_disabled: bool = false      # 5스테이지에서 완전 비활성화
+
 func _ready():
 	position = get_world_pos(grid_pos)
 
 func _process(delta):
+	# Boost logic
+	if boost_active:
+		boost_time_left -= delta
+		if boost_time_left <= 0.0:
+			boost_active = false
+	if boost_cooldown > 0.0:
+		boost_cooldown -= delta
+	
+	if Input.is_key_pressed(KEY_Q) and not boost_disabled and boost_cooldown <= 0.0 and not boost_active:
+		boost_active = true
+		boost_time_left = 10.0
+		boost_cooldown = boost_cooldown_max
+
 	# Animate mouth
 	if mouth_opening:
 		mouth_angle += delta * 4.0
@@ -71,7 +90,8 @@ func _process(delta):
 
 	# Safely move toward the target position without overshooting
 	if not position.is_equal_approx(target_pos):
-		position = position.move_toward(target_pos, SPEED * delta)
+		var current_speed = SPEED * 1.6 if boost_active else SPEED
+		position = position.move_toward(target_pos, current_speed * delta)
 
 func get_world_pos(g_pos: Vector2) -> Vector2:
 	return Vector2(g_pos.x * MapData.TILE_SIZE + MapData.TILE_SIZE/2.0, g_pos.y * MapData.TILE_SIZE + MapData.TILE_SIZE/2.0)
@@ -86,9 +106,10 @@ func can_move(dir: Vector2) -> bool:
 
 func _draw():
 	var radius = MapData.TILE_SIZE * 0.7
+	var current_color = Color(1.0, 0.6, 0.0) if boost_active else Color.YELLOW
 	
 	if mouth_angle < 0.01:
-		draw_circle(Vector2.ZERO, radius, Color.YELLOW)
+		draw_circle(Vector2.ZERO, radius, current_color)
 		return
 		
 	var start_angle = mouth_angle
@@ -108,4 +129,4 @@ func _draw():
 		var p1 = Vector2(cos(a1), sin(a1)) * radius
 		var p2 = Vector2(cos(a2), sin(a2)) * radius
 		# Draw each slice of the pie as a guaranteed safe triangle
-		draw_colored_polygon(PackedVector2Array([Vector2.ZERO, p1, p2]), Color.YELLOW)
+		draw_colored_polygon(PackedVector2Array([Vector2.ZERO, p1, p2]), current_color)

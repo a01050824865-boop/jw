@@ -1,3 +1,5 @@
+res://Main.gd
+res://MapData.gd
+res://StageSelect.gd
 res://Player.gd
 res://Ghost.gd
-res://Main.gd
